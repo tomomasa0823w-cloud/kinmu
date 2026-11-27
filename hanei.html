@@ -53,7 +53,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>勤務表反映ツール<span class="ver">v2.4</span></h1>
+    <h1>勤務表反映ツール<span class="ver">v2.5</span></h1>
     <p>店舗テンプレを保存 → 月を選ぶだけ → シートの希望を反映して保存</p>
   </header>
 
@@ -111,7 +111,7 @@ import openpyxl
 LEAVE = {'法定':1,'法外':2,'特休':3,'夏冬誕':6}
 def norm(s):
     if s is None: return ''
-    s = unicodedata.normalize('NFKC', str(s)).replace(' ','').replace('\u3000','').strip()
+    s = unicodedata.normalize('NFKC', str(s)).replace(' ','').replace('　','').strip()
     for a,b in [('髙','高'),('﨑','崎'),('渡邊','渡辺'),('齋','斎'),('斉','斎'),('邊','辺'),('邉','辺')]:
         s = s.replace(a,b)
     return s
@@ -120,27 +120,27 @@ def parse_hm(v):
     if isinstance(v, datetime.time): return v
     m = re.match(r'^(\d{1,2}):(\d{2})$', str(v).strip())
     return datetime.time(int(m.group(1)), int(m.group(2))) if m else None
-def _block_start(note_row):     # ★ NOTE行位置でブロックが決まる（A列番号ではない）
-    return 5 + (note_row - 2) * 7
-def _slots(ws):                 # ブロック数（=NOTE!D参照の数。15 or 16）
-    n=0
+def _scan(ws):
+    # 表示（上から）順に (ブロック開始行, 参照NOTE行) を返す。テンプレの実際の参照を尊重する。
+    out=[]
     for r in range(1, ws.max_row+1):
         a=ws.cell(r,1).value
-        if isinstance(a,str) and 'NOTE!D' in a: n+=1
-    return n
-def _rewrite_note(note, roster, slots):
-    over=max(0,len(roster)-slots)
-    for i in range(1, slots+1):
-        r=i+1
-        note.cell(r,1).value=i           # idx連番（ズレ・抜け番を正す）
-        if i<=len(roster):
-            p=roster[i-1]
-            note.cell(r,2).value=p.get('kubun','社員')
-            note.cell(r,3).value=(str(p.get('no')).strip() if p.get('no') not in (None,'') else None)
-            note.cell(r,4).value=p.get('name','')
-            note.cell(r,5).value=(p.get('shokushu') or None)
+        if isinstance(a,str) and 'NOTE!' in a:
+            m=re.search(r'NOTE!\$?D\$?(\d+)', a)
+            if m: out.append((r, int(m.group(1))))
+    return out
+def _rewrite_note(note, roster, scan):
+    slots=len(scan); over=max(0,len(roster)-slots)
+    for i,(brow,nrow) in enumerate(scan):
+        note.cell(nrow,1).value=i+1   # 表示順の連番
+        if i<len(roster):
+            p=roster[i]
+            note.cell(nrow,2).value=p.get('kubun','社員')
+            note.cell(nrow,3).value=(str(p.get('no')).strip() if p.get('no') not in (None,'') else None)
+            note.cell(nrow,4).value=p.get('name','')
+            note.cell(nrow,5).value=(p.get('shokushu') or None)
         else:
-            for c in (2,3,4,5): note.cell(r,c).value=None
+            for c in (2,3,4,5): note.cell(nrow,c).value=None
     return over
 def reflect(xlsx_bytes, requests, roster, target_month=None):
     wb=openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
@@ -150,7 +150,6 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
     Y=ws['AK5'].value; M=ws['AK6'].value; nd=calendar.monthrange(Y,M)[1]
     tmpl_ym=f"{Y}-{M:02d}"; C0,CN=3,33
     report={'month':tmpl_ym,'matched':[],'unmatched':[],'unsubmitted':[],'flags':[]}
-    # 2重申請対策：同一人物(氏名/番号+店舗+月)の申請は1つに絞る（後勝ち）
     _seen={}
     for _rq in requests:
         _st=_rq.get('staff',{})
@@ -158,17 +157,16 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
         if _k in _seen: report['flags'].append(f"{_st.get('name') or _st.get('employeeNo')}: 申請が重複→最新のみ採用")
         _seen[_k]=_rq
     requests=list(_seen.values())
-    slots=_slots(ws)
+    scan=_scan(ws); slots=len(scan)
     if roster:
-        over=_rewrite_note(note, roster, slots)
+        over=_rewrite_note(note, roster, scan)
         if over>0: report['flags'].append(f"名簿{len(roster)}名がテンプレ枠{slots}を超過（{over}名未反映）")
-    # active：NOTE行→ブロック位置（行ベース）
     by_no, by_name, active = {}, {}, []
-    for r in range(2, 2+slots):
-        nm=note.cell(r,4).value
+    for (brow,nrow) in scan:
+        nm=note.cell(nrow,4).value
         if not nm: continue
-        rec={'row':r,'block':_block_start(r),'kubun':note.cell(r,2).value,
-             'no':note.cell(r,3).value,'name':nm}
+        rec={'row':nrow,'block':brow,'kubun':note.cell(nrow,2).value,
+             'no':note.cell(nrow,3).value,'name':nm}
         if rec['no']: by_no[str(rec['no']).strip()]=rec
         by_name[norm(nm)]=rec; active.append(rec)
     for rec in active:
@@ -196,19 +194,18 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
                 if s and e:
                     ws.cell(rs,col).value=s; ws.cell(rs+1,col).value=e
                     ws.cell(rs+2,col).value=(int(br) if br not in (None,'',0,'0') else None)
-                    ws.cell(rs+3,col).value=None   # 反対項目(休日)をクリア
+                    ws.cell(rs+3,col).value=None
                 else: report['flags'].append(f"{rec['name']} {dk}: 時刻未入力")
             else:
                 cat=dv.get('leave')
-                if cat=='法定' and dd.weekday()!=6:   # 法定休日は日曜のみ。日曜以外は法外に自動補正
+                if cat=='法定' and dd.weekday()!=6:
                     cat='法外'; report['flags'].append(f"{rec['name']} {dk}: 法定→法外(日曜以外)")
                 if cat=='有休': code=5 if kub=='エース' else 4
                 elif cat in LEAVE: code=LEAVE[cat]
                 else: report['flags'].append(f"{rec['name']} {dk}: 種別不明({cat})"); continue
-                ws.cell(rs,col).value=None; ws.cell(rs+1,col).value=None; ws.cell(rs+2,col).value=None  # 反対項目(時刻)をクリア
+                ws.cell(rs,col).value=None; ws.cell(rs+1,col).value=None; ws.cell(rs+2,col).value=None
                 ws.cell(rs+3,col).value=code
         report['matched'].append(rec['name'])
-    # 未提出者は 土日=公休・平日=標準勤務 で自動フィル
     std_no,std_nm={},{}
     for p in (roster or []):
         s={'start':p.get('start'),'end':p.get('end'),'brk':p.get('brk')}
@@ -229,15 +226,12 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
             elif s0 and e0:
                 ws.cell(rs,col).value=s0; ws.cell(rs+1,col).value=e0
                 ws.cell(rs+2,col).value=(int(br0) if br0 not in (None,'',0,'0') else None)
-    # 出力はシート保護(ロック)を解除して編集可能に
     for _ws in wb.worksheets:
-        try:
-            _ws.protection.sheet=False; _ws.protection.enabled=False
+        try: _ws.protection.sheet=False; _ws.protection.enabled=False
         except Exception: pass
     wb.calculation.fullCalcOnLoad=True
     out=io.BytesIO(); wb.save(out)
     return out.getvalue(), json.dumps(report, ensure_ascii=False)
-
 `;
 
 let pyodide=null, selectedTpl=null, outBytes=null;
