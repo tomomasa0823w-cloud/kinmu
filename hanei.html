@@ -53,7 +53,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>勤務表反映ツール<span class="ver">v2.3</span></h1>
+    <h1>勤務表反映ツール<span class="ver">v2.4</span></h1>
     <p>店舗テンプレを保存 → 月を選ぶだけ → シートの希望を反映して保存</p>
   </header>
 
@@ -341,8 +341,7 @@ document.getElementById('runBtn').onclick=async()=>{
       let rq=url+'?type=rosters'; if(token)rq+='&token='+encodeURIComponent(token);
       let all=await jsonp(rq);
       if(Array.isArray(all)){
-        roster=all.filter(r=>String((r.store||'')).trim()===selectedTpl)
-                  .sort((a,b)=>((a.sort==null?999999:Number(a.sort))-(b.sort==null?999999:Number(b.sort))));
+        roster=all.filter(r=>String((r.store||'')).trim()===selectedTpl);  // 並び順はスプレッドシートの行順（上から）に従う
         log('名簿(rosters) 取得: '+selectedTpl+' '+roster.length+'名 → NOTEを最新化');
       }
     }catch(e){ log('名簿取得スキップ（テンプレのNOTEを使用）'); }
@@ -411,8 +410,7 @@ async function runFugashi(url,token,ym){
     let rq=url+'?type=rosters'; if(token)rq+='&token='+encodeURIComponent(token);
     let all=await jsonp(rq);
     if(Array.isArray(all)){
-      roster=all.filter(r=>String((r.store||'')).trim()===FUGA_STORE)
-                .sort((a,b)=>((a.sort==null?999999:Number(a.sort))-(b.sort==null?999999:Number(b.sort))));
+      roster=all.filter(r=>String((r.store||'')).trim()===FUGA_STORE);  // スプレッドシートの行順
       log('富樫 名簿(rosters) '+roster.length+'名');
     }
   }catch(e){ log('名簿取得スキップ（各テンプレ内蔵の名簿を使用）'); }
@@ -502,8 +500,7 @@ async function runTrading(url,token,ym){
     let rq=url+'?type=rosters'; if(token)rq+='&token='+encodeURIComponent(token);
     let all=await jsonp(rq);
     if(Array.isArray(all)){
-      let roster=all.filter(r=>String((r.store||'')).trim()===TRAD_STORE)
-                    .sort((a,b)=>((a.sort==null?999999:Number(a.sort))-(b.sort==null?999999:Number(b.sort))));
+      let roster=all.filter(r=>String((r.store||'')).trim()===TRAD_STORE);  // スプレッドシートの行順
       const toRec=r=>({no:r.no,name:r.name,kubun:(r.kubun||'社員'),shokushu:(r.shokushu||''),start:r.start,end:r.end,brk:r.brk,sort:r.sort,store:TRAD_STORE});
       const staff=roster.filter(r=>String(r.kubun||'').trim()!=='利用者').map(toRec);
       const users=roster.filter(r=>String(r.kubun||'').trim()==='利用者').map(toRec);
