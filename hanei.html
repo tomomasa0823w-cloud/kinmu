@@ -53,7 +53,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>勤務表反映ツール<span class="ver">v2.5</span></h1>
+    <h1>勤務表反映ツール<span class="ver">v2.7</span></h1>
     <p>店舗テンプレを保存 → 月を選ぶだけ → シートの希望を反映して保存</p>
   </header>
 
@@ -109,6 +109,99 @@ const PY = String.raw`
 import io, json, calendar, datetime, unicodedata, re
 import openpyxl
 LEAVE = {'法定':1,'法外':2,'特休':3,'夏冬誕':6}
+def _acekey(no):
+    return re.sub(r'\D','',str(no if no is not None else '')).lstrip('0')
+# ========== エース有休 付与コード表（毎年の付与更新時は、この { } の中だけ書き換え） ==========
+#   形式:  "社員コード":"有休コード",      例  "011008":"A800",
+#   ・社員コードは付与表どおり(011008)でも 11008 でもOK（自動でそろえます）
+#   ・追加=行を足す / 変更=コードを直す / 削除=行を消す。 # のうしろは覚書きで、動作に影響しません
+#   ・付与表に無いエースは従来どおり 0005（一律）で出ます
+YUKYU_ACE_RAW = {
+    "011008":"A800",  # 大沢 敬子
+    "011015":"A475",  # 白石 美千代
+    "011048":"A425",  # 寺田 はるか
+    "011054":"A775",  # 所村 裕子
+    "011056":"A700",  # 直江 静香
+    "011061":"A500",  # 米澤 淳子
+    "011063":"A625",  # 中屋 朋子
+    "011066":"A600",  # 伊藤 美千代
+    "011069":"A800",  # 一條 真恵
+    "011074":"A800",  # 宮下 勉
+    "011080":"A800",  # 古川 圭一郎
+    "011088":"A800",  # 桑山 直樹
+    "011095":"A775",  # 池田 麗子
+    "011096":"A750",  # 新谷 由香
+    "011099":"A700",  # 中敷 なをみ
+    "011101":"A700",  # 加瀬 愛美
+    "011102":"A800",  # 本田 純子
+    "011104":"A725",  # 東 茜
+    "011108":"A800",  # 松嶋 佳美
+    "011109":"A800",  # 南 真理子
+    "011110":"A800",  # 岡本 小百合
+    "011111":"A650",  # 二井 万柚子
+    "011113":"A275",  # 成村 美幸
+    "011114":"A275",  # 相古 和裕
+    "011115":"A250",  # 塚越 龍生
+    "011116":"A275",  # 木戸 毅
+    "011119":"A775",  # 斉藤 幸重
+    "011125":"A500",  # 古川 聡美
+    "011126":"A500",  # 原 知世
+    "011127":"A300",  # 小泉 三郎
+    "011128":"A300",  # 高山 満博
+    "011129":"A200",  # 新山 孝司
+    "011130":"A400",  # 越川 裕美子
+    "011131":"A325",  # 野村 育生
+    "011133":"A650",  # 加藤 沙也香
+    "011134":"A400",  # 下野 博樹
+    "011137":"A375",  # 町 恵子
+    "011138":"A350",  # 大河 芳実
+    "011139":"A325",  # 今野 よしみ
+    "011140":"A550",  # 栄田 倫世
+    "011143":"A525",  # 国奥 麻那
+    "011144":"A525",  # 荒木 知子
+    "011145":"A750",  # 佐藤 寛
+    "011146":"A775",  # 井上 典子
+    "011147":"A475",  # 藤重 美樹
+    "011148":"A725",  # 牧野 浩子
+    "011152":"A475",  # 堀田 愛
+    "011153":"A275",  # 林 映主
+    "011154":"A325",  # 水上 繁
+    "011156":"A650",  # 金山 隆悦
+    "011157":"A425",  # 大堀 恭子
+    "011158":"A425",  # 東 由紀子
+    "011159":"A425",  # 田島 紀子
+    "011160":"A450",  # 橋本 節子
+    "011161":"A500",  # 村上 愛美
+    "011162":"A450",  # 中島 雅人
+    "011164":"A425",  # 飯田 健一
+    "011165":"A400",  # 清水 節子
+    "011168":"A275",  # 宮西 昭一
+    "011171":"A725",  # 園田 一秋
+    "011174":"A375",  # 武田 裕史
+    "011176":"A525",  # 入江 彩乃
+    "011178":"A525",  # 近澤 由紀子
+    "011179":"A775",  # 池端 瞳
+    "011180":"A675",  # 松本 理奈
+    "011181":"A250",  # 中坂 新一
+    "011182":"A525",  # 高野 美智代
+    "011184":"A800",  # 南山 香
+    "011190":"A425",  # 浅井 真樹
+    "011191":"A800",  # 藪下 洋子
+    "011194":"A475",  # 丸山 邦子
+    "011195":"A725",  # 小池 綾子
+    "011196":"A800",  # 中西 真弓
+    "011198":"A475",  # 口田 富美代
+    "011199":"A800",  # 木村 斉
+    "011200":"A750",  # 池野 委久実
+    "011201":"A800",  # 髙森 来厘
+    "011204":"A800",  # 茂木 日和
+    "011206":"A450",  # 長谷 沙希
+    "011211":"A125",  # 桑名 剛
+    "011213":"A250",  # 河村 倫空
+    "011214":"A500",  # 大家 成美
+  }
+# ========== ここまで（この下の行は触らないでください） ==========
+YUKYU_ACE = { _acekey(k):v for k,v in YUKYU_ACE_RAW.items() }
 def norm(s):
     if s is None: return ''
     s = unicodedata.normalize('NFKC', str(s)).replace(' ','').replace('　','').strip()
@@ -200,11 +293,17 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
                 cat=dv.get('leave')
                 if cat=='法定' and dd.weekday()!=6:
                     cat='法外'; report['flags'].append(f"{rec['name']} {dk}: 法定→法外(日曜以外)")
-                if cat=='有休': code=5 if kub=='エース' else 4
+                acode=None
+                if cat=='有休':
+                    if kub=='エース': acode=YUKYU_ACE.get(_acekey(rec.get('no'))); code=5
+                    else: code=4
                 elif cat in LEAVE: code=LEAVE[cat]
                 else: report['flags'].append(f"{rec['name']} {dk}: 種別不明({cat})"); continue
                 ws.cell(rs,col).value=None; ws.cell(rs+1,col).value=None; ws.cell(rs+2,col).value=None
                 ws.cell(rs+3,col).value=code
+                if acode:
+                    try: ws.cell(rs+6,col).value=acode   # エース有休は個人別Aコードを体系コードへ直接反映
+                    except Exception: pass
         report['matched'].append(rec['name'])
     std_no,std_nm={},{}
     for p in (roster or []):
@@ -231,8 +330,7 @@ def reflect(xlsx_bytes, requests, roster, target_month=None):
         except Exception: pass
     wb.calculation.fullCalcOnLoad=True
     out=io.BytesIO(); wb.save(out)
-    return out.getvalue(), json.dumps(report, ensure_ascii=False)
-`;
+    return out.getvalue(), json.dumps(report, ensure_ascii=False)`;
 
 let pyodide=null, selectedTpl=null, outBytes=null;
 const logEl=document.getElementById('log');
